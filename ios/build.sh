@@ -1,0 +1,146 @@
+#!/bin/bash
+# Build the full Horizon iOS shell or engine app.
+#
+# The standalone legacy launcher UI is built by ios/build-launcher.sh.
+# This script builds the complete launcher or a custom engine-linked entrypoint.
+#
+# Inputs:
+#   HORIZON_DIR       checkout of horizon-rust/horizon with horizon-ios added
+#   CARGO_TARGET_DIR  cargo target directory (default: $HORIZON_DIR/target)
+#   APP_NAME          app/executable name (default: NCLR)
+#   MAIN_SOURCE       Objective-C entry source (default: $ROOT/ios/main_l1.m)
+#   BUNDLE_ID         CFBundleIdentifier (default: dev.zrxmaxlnx.nclr)
+#   DISPLAY_NAME      Home-screen name (default: NCLR)
+#   IPA_NAME          output IPA name (default: ${APP_NAME}-dev-unsigned.ipa)
+#   BUILD_DIR         app build directory (default: $ROOT/build)
+#   DIST_DIR          IPA output directory (default: $ROOT/dist)
+#   BUILD_NUMBER      CFBundleVersion (default: UTC timestamp)
+#   SDK_NAME          iphoneos (default) or iphonesimulator
+#   ARCH              arm64 (default), or x86_64 for the simulator
+#   IPHONEOS_DEPLOYMENT_TARGET  minimum OS version (default: 15.0)
+#   SHIP_BUNDLE       ship.hzr3 to place in the app for first-run assembly
+#                     (default: $ROOT/ship.hzr3 when present)
+#   WASM_STD          horizon-wasm-std.wasm placed beside the executable
+#                     (optional; wasm mods refuse to load without it)
+set -euxo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+HORIZON_DIR="${HORIZON_DIR:-/tmp/horizon}"
+TARGET_DIR="${CARGO_TARGET_DIR:-$HORIZON_DIR/target}"
+BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
+PROFILE="${PROFILE:-release}"
+APP_NAME="${APP_NAME:-NCLR}"
+MAIN_SOURCE="${MAIN_SOURCE:-$ROOT/ios/main_l1.m}"
+BUNDLE_ID="${BUNDLE_ID:-dev.zrxmaxlnx.nclr}"
+DISPLAY_NAME="${DISPLAY_NAME:-NCLR}"
+IPA_NAME="${IPA_NAME:-${APP_NAME}-dev-unsigned.ipa}"
+SHIP_BUNDLE="${SHIP_BUNDLE-}"
+INFO_PLIST="${INFO_PLIST:-$ROOT/ios/Info.plist}"
+RESOURCE_DIR="${RESOURCE_DIR:-}"
+ICON_DIR="${ICON_DIR:-$ROOT/ios/icons}"
+OUT="${BUILD_DIR:-$ROOT/build}"
+APP="$OUT/$APP_NAME.app"
+DIST="${DIST_DIR:-$ROOT/dist}"
+
+source "$ROOT/scripts/ios-swift-support.sh"
+nclr_configure_ios_toolchain
+test -f "$MAIN_SOURCE"
+if nclr_uses_swift_sidebar "$MAIN_SOURCE"; then
+    bash "$ROOT/scripts/check-launcher-source.sh" "$MAIN_SOURCE"
+fi
+
+STATIC_LIB="$TARGET_DIR/$RUST_TARGET/$PROFILE/libhorizon_ios.a"
+test -f "$STATIC_LIB"
+
+rm -rf "$OUT" "$DIST"
+mkdir -p "$APP" "$DIST"
+
+nclr_compile_ios_sources "$MAIN_SOURCE" "$OUT/Objects"
+
+"${IOS_LINKER[@]}" \
+    -Xlinker -stack_size -Xlinker 0xA000000 \
+    -Xlinker -rpath -Xlinker @executable_path/Frameworks \
+    -framework UIKit \
+    -framework Foundation \
+    -framework CoreFoundation \
+    -framework CoreGraphics \
+    -framework CoreImage \
+    -framework Metal \
+    -framework QuartzCore \
+    -framework Security \
+    -framework AuthenticationServices \
+    -framework SafariServices \
+    -framework IOKit \
+    -framework AudioToolbox \
+    -framework CoreAudio \
+    -framework AVFoundation \
+    -framework SceneKit \
+    -framework CoreMotion \
+    -framework GameController \
+    "${IOS_OBJECTS[@]}" \
+    "$STATIC_LIB" \
+    -o "$APP/$APP_NAME"
+
+cp "$INFO_PLIST" "$APP/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" "$APP/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleExecutable $APP_NAME" "$APP/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleName $APP_NAME" "$APP/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $DISPLAY_NAME" "$APP/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :MinimumOSVersion $IPHONEOS_DEPLOYMENT_TARGET" "$APP/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleSupportedPlatforms:0 $BUNDLE_PLATFORM" "$APP/Info.plist"
+
+# The engine app looks for a prepared resource tree in its bundle. It stays
+# empty in the development package: Mojang assets are never bundled.
+mkdir -p "$APP/horizon-client/26.3"
+
+if [ -n "${RESOURCE_DIR:-}" ]; then
+    test -f "$RESOURCE_DIR/horizon-resources.json"
+    cp -R "$RESOURCE_DIR/"* "$APP/horizon-client/26.3/"
+fi
+
+# Compile the native Icon Composer app icon before signing.
+bash "$ROOT/ios/compile-app-icon.sh" "$APP" "$OUT" "$ICON_DIR"
+
+# The shipped table bundle sits at the app root, where the shell looks it up by
+# name (pathForResource:@"ship" ofType:@"hzr3"). With it, a first run needs no
+# computer: the app downloads its own copy from Mojang and assembles around it.
+# Leave SHIP_BUNDLE unset for a build that carries no derived data at all.
+if [ -n "${SHIP_BUNDLE:-}" ]; then
+    test -f "$SHIP_BUNDLE"
+    cp "$SHIP_BUNDLE" "$APP/ship.hzr3"
+    ls -lh "$APP/ship.hzr3"
+fi
+
+# The wasm loader finds one or more std members beside the executable.
+if [ -n "${WASM_STD_DIR:-}" ]; then
+    test -d "$WASM_STD_DIR"
+    mkdir -p "$APP/horizon-wasm-std"
+    cp "$WASM_STD_DIR/"*.wasm "$APP/horizon-wasm-std/"
+    ls -lh "$APP/horizon-wasm-std/"
+fi
+if [ -n "${WASM_STD:-}" ]; then
+    test -f "$WASM_STD"
+    cp "$WASM_STD" "$APP/horizon-wasm-std.wasm"
+    ls -lh "$APP/horizon-wasm-std.wasm"
+fi
+
+# Ad-hoc signature only: the IPA stays re-signable by Sideloadly/AltStore.
+if nclr_uses_swift_sidebar "$MAIN_SOURCE"; then
+    nclr_embed_swift_runtime "$APP" "$APP_NAME"
+fi
+codesign --force --sign - --timestamp=none "$APP/$APP_NAME"
+codesign --force --sign - --timestamp=none "$APP"
+
+mkdir -p "$OUT/Payload"
+cp -R "$APP" "$OUT/Payload/"
+(cd "$OUT" && zip -qry "$DIST/$IPA_NAME" Payload)
+
+echo "--- artifact ---"
+echo "entrypoint: $MAIN_SOURCE"
+ls -lh "$DIST/$IPA_NAME"
+shasum -a 256 "$DIST/$IPA_NAME"
+echo "--- app ---"
+file "$APP/$APP_NAME"
+plutil -p "$APP/Info.plist" | head -40
+unzip -l "$DIST/$IPA_NAME" | head -30
