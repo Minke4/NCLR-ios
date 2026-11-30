@@ -474,3 +474,12 @@ pub fn controller_rumble(intensity: f32, seconds: f32) {
     // SAFETY: the iOS launcher defines this ABI with two by-value floats.
     unsafe { nclr_dualsense_rumble(intensity, seconds) };
 }
+
+/// Read the current physical DualSense controls without accessing UIKit on the caller thread.
+pub fn controller_snapshot() -> (u32, [f32; 6]) {
+    unsafe extern "C" { fn nclr_ds_read_pad(axes: *mut f32) -> u32; }
+    let mut axes = [0.0; 6];
+    // SAFETY: the launcher copies exactly six floats and does not retain the pointer.
+    let bits = unsafe { nclr_ds_read_pad(axes.as_mut_ptr()) };
+    (bits, axes)
+}

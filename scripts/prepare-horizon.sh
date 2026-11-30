@@ -75,7 +75,7 @@ PY
 # Later patches can change context introduced by earlier ones. Check the whole
 # applied prefix in reverse rather than testing ios-all alone on a prepared tree.
 patches=("$ROOT/patches/ios-all.patch" "$ROOT/patches/mod-api-touch-input.patch"
-         "$ROOT/patches/ios-dualsense-rumble.patch")
+         "$ROOT/patches/ios-dualsense-rumble.patch" "$ROOT/patches/ios-dualsense-input.patch")
 (
     cd "$HORIZON_DIR"
     for ((n=${#patches[@]}; n>0; --n)); do

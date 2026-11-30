@@ -1,0 +1,38 @@
+--- a/crates/horizon-client/src/game/interface/pad/mod.rs
++++ b/crates/horizon-client/src/game/interface/pad/mod.rs
+@@ -208,8 +208,23 @@
+     use serde_json::{Value, json};
+ 
+     impl Pads {
++        #[cfg(not(target_os = "ios"))]
++        pub(super) fn read(&mut self) -> PadState { PadState::default() }
++        #[cfg(target_os = "ios")]
+         pub(super) fn read(&mut self) -> PadState {
+-            PadState::default()
++            let (mask, a) = winit::platform::ios::controller_snapshot();
++            if mask >> 31 == 0 {
++                self.peaks = [[0.0; 2]; 2];
++                return PadState::default();
++            }
++            self.style = horizon_client::gamepad::GlyphStyle::PlayStation;
++            let state = PadState {
++                // Triggers use the game's analog threshold, not both representations.
++                buttons: mask & 0xff3f, left: [a[0], a[1]], right: [a[2], a[3]],
++                triggers: [a[4], a[5]],
++            };
++            self.peaks = [state.left, state.right];
++            state
+         }
+         pub(in crate::game) fn release_hardware(&mut self) {}
+     }
+--- a/crates/horizon-client/src/game/interface/pointer_capture.rs
++++ b/crates/horizon-client/src/game/interface/pointer_capture.rs
+@@ -245,7 +245,7 @@
+         if held {
+             self.toggles.0[2].set_down(true, false);
+             self.left = self.toggles.is_down(2);
+-        } else if !self.mouse_mapping_held_elsewhere(button, Source::Pad) {
++        } else if (was_held || !cfg!(target_os = "ios")) && !self.mouse_mapping_held_elsewhere(button, Source::Pad) {
+             // Releasing is idempotent and must run even when the previous
+             // frame already saw no attack. Otherwise a release that arrives
+             // after a screen transition can leave left stuck down and mine
