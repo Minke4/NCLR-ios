@@ -72,27 +72,20 @@ elif 'winit = { path = "third_party/winit" }' not in text:
 workspace.write_text(text)
 PY
 
-if (cd "$HORIZON_DIR" && git apply --check "$ROOT/patches/ios-all.patch"); then
-    (cd "$HORIZON_DIR" && git apply "$ROOT/patches/ios-all.patch")
-elif (cd "$HORIZON_DIR" && git apply --reverse --check "$ROOT/patches/ios-all.patch"); then
-    echo "iOS patch already applied"
-else
-    echo "iOS patch does not apply to $PIN" >&2
-    exit 1
-fi
-
-# The mod API's touch hook, which the TouchController .hmod builds against: a
-# hook declaration, its entry point and the call in the touch path. Applied on
-# top of the iOS patch, so it has to come second.
-for patch in mod-api-touch-input; do
-    if (cd "$HORIZON_DIR" && git apply --check "$ROOT/patches/$patch.patch"); then
-        (cd "$HORIZON_DIR" && git apply "$ROOT/patches/$patch.patch")
-    elif (cd "$HORIZON_DIR" && git apply --reverse --check "$ROOT/patches/$patch.patch"); then
-        echo "$patch already applied"
-    else
-        echo "patch $patch does not apply to $PIN" >&2
-        exit 1
+# Later patches can change context introduced by earlier ones. Check the whole
+# applied prefix in reverse rather than testing ios-all alone on a prepared tree.
+patches=("$ROOT/patches/ios-all.patch" "$ROOT/patches/mod-api-touch-input.patch"
+         "$ROOT/patches/ios-dualsense-rumble.patch")
+(
+    cd "$HORIZON_DIR"
+    for ((n=${#patches[@]}; n>0; --n)); do
+        if cat "${patches[@]:0:n}" | git apply --reverse --check - 2>/dev/null; then
+            break
+        fi
+    done
+    if ((n < ${#patches[@]})); then
+        cat "${patches[@]:n}" | git apply -
     fi
-done
+)
 
 echo "prepared $HORIZON_DIR at $PIN"

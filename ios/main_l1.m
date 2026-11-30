@@ -22,6 +22,10 @@
 #include <execinfo.h>
 #include <signal.h>
 
+extern void nclr_dualsense_start(void);
+extern void nclr_dualsense_game_active(BOOL active);
+extern void nclr_dualsense_rumble(float intensity, float seconds);
+extern NSString *nclr_dualsense_status(void);
 extern int horizon_ios_run(const char *resources, const char *game_dir);
 extern void horizon_ios_add_motion(double dx, double dy);
 extern void horizon_ios_set_hardware_input(int attached, int mouse);
@@ -3713,7 +3717,9 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     }
     NCLRLog(@"engine start: resources=%@ display_hdr=%d refresh=%ld",
             resources.lastPathComponent, displayHDR, (long)screenLimit);
+    nclr_dualsense_game_active(YES);
     int result = horizon_ios_run(resources.UTF8String, game.UTF8String);
+    nclr_dualsense_game_active(NO);
     NCLRLog(@"engine returned %d", result);
     [[NCLRHardwareInput shared] stop];
     [NCLRGyro.shared stop];
@@ -4715,6 +4721,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 @end
 
 @implementation NCLRSettingsController
+#include "NCLRDualSenseSettings.inc"
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self setupPage];
@@ -4742,6 +4749,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
         [themeStack.bottomAnchor constraintEqualToAnchor:theme.bottomAnchor constant:-14.0],
     ]];
     [self.stack addArrangedSubview:theme];
+    [self installDualSenseSettings];
 
     UIView *downloads = [self card];
     UILabel *downloadsTitle = [self eyebrow:@"资源下载"];
@@ -7658,6 +7666,7 @@ static void NCLRTextInputEndHook(void) {
     NCLRInstallCrashHandlers();
     NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
             UIDevice.currentDevice.model);
+    nclr_dualsense_start();
     horizon_ios_set_text_input_hooks(NCLRTextInputBeginHook, NCLRTextInputEndHook);
     return YES;
 }

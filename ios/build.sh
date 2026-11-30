@@ -56,6 +56,9 @@ rm -rf "$OUT" "$DIST"
 mkdir -p "$APP" "$DIST"
 
 nclr_compile_ios_sources "$MAIN_SOURCE" "$OUT/Objects"
+xcrun --sdk "$SDK_NAME" clang -target "$IOS_TARGET" -isysroot "$SDK" \
+    -fobjc-arc -O2 -I "$ROOT/ios" -c "$ROOT/ios/NCLRDualSense.m" -o "$OUT/Objects/DualSense.o"
+IOS_OBJECTS+=("$OUT/Objects/DualSense.o")
 
 "${IOS_LINKER[@]}" \
     -Xlinker -stack_size -Xlinker 0xA000000 \
@@ -76,6 +79,7 @@ nclr_compile_ios_sources "$MAIN_SOURCE" "$OUT/Objects"
     -framework AVFoundation \
     -framework SceneKit \
     -framework CoreMotion \
+    -framework CoreHaptics \
     -framework GameController \
     "${IOS_OBJECTS[@]}" \
     "$STATIC_LIB" \
