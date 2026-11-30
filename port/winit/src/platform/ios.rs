@@ -467,3 +467,10 @@ pub enum StatusBarStyle {
     LightContent,
     DarkContent,
 }
+
+/// Send a finite-duration pulse to the launcher's selected controller.
+pub fn controller_rumble(intensity: f32, seconds: f32) {
+    unsafe extern "C" { fn nclr_dualsense_rumble(intensity: f32, seconds: f32); }
+    // SAFETY: the iOS launcher defines this ABI with two by-value floats.
+    unsafe { nclr_dualsense_rumble(intensity, seconds) };
+}
