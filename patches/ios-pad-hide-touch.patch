@@ -1,0 +1,127 @@
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -1199,6 +1199,7 @@
+     touch_attack_down: bool,
+     /// A keyboard or mouse is attached; the touch mapping stays hidden.
+     ios_hardware_input: bool,
++    ios_pad_present: bool,
+     #[cfg(target_os = "ios")]
+     ios_hardware_mouse: bool,
+     menu_escape_touch: Option<u64>,
+@@ -4837,7 +4838,7 @@
+             .draw(self.settings.horizon.overlay, &mut batch, &self.gui.atlas);
+         self.draw_pad_over_hud(&mut batch);
+         self.touch.viewport(batch.width as u32, batch.height as u32);
+-        if !self.hardware_input_attached() {
++        if !self.touch_controls_hidden() {
+             self.touch.draw_keyboard_overlay(&mut batch, &self.gui.atlas);
+         }
+         batch
+@@ -5325,7 +5326,7 @@
+             self.draw_pad_guide(&mut batch, guide_from);
+             if self.screen == Screen::Playing {
+                 self.touch.viewport(batch.width as u32, batch.height as u32);
+-                if !self.hardware_input_attached() {
++                if !self.touch_controls_hidden() {
+                     self.touch.draw(&mut batch, &self.gui.atlas);
+                 }
+             }
+@@ -5335,7 +5336,7 @@
+         // leaves an inventory or pause screen.
+         if self.screen != Screen::Playing {
+             let menu_inventory = matches!(self.screen, Screen::Inventory | Screen::Creative);
+-            if !self.hardware_input_attached() {
++            if !self.touch_controls_hidden() {
+                 self.touch.draw_menu_escape(&mut batch, &self.gui.atlas, menu_inventory);
+                 let menu_screen = match self.screen {
+                     Screen::Inventory | Screen::Creative => Some(0),
+@@ -10312,12 +10313,14 @@
+                     #[cfg(target_os = "ios")]
+                     {
+                         let attached = crate::entry::ios_hardware_input();
+-                        if attached != self.ios_hardware_input {
+-                            self.ios_hardware_input = attached;
+-                            if attached {
+-                                self.touch.clear();
+-                                self.pad.inject_state(Default::default());
+-                            }
++                        let pad = winit::platform::ios::controller_snapshot().0 >> 31 != 0;
++                        let previously_hidden = self.touch_controls_hidden();
++                        self.ios_pad_present = pad;
++                        self.ios_hardware_input = attached;
++                        if !previously_hidden && self.touch_controls_hidden() {
++                            self.menu_escape_touch = None;
++                            self.touch.clear();
++                            self.pad.inject_state(Default::default());
+                         }
+                         let mouse = crate::entry::ios_hardware_mouse();
+                         if self.ios_hardware_mouse && !mouse {
+@@ -10830,6 +10833,7 @@
+             },
+             touch_attack_down: false,
+             ios_hardware_input: false,
++            ios_pad_present: false,
+             #[cfg(target_os = "ios")]
+             ios_hardware_mouse: false,
+             menu_escape_touch: None,
+--- a/crates/horizon-client/src/game/interface/pointer_capture.rs
++++ b/crates/horizon-client/src/game/interface/pointer_capture.rs
+@@ -10,6 +10,11 @@
+     /// Whether the iOS shell reports a hardware keyboard or mouse.
+     pub(super) fn hardware_input_attached(&self) -> bool {
+         self.ios_hardware_input
++    }
++
++    /// Hide only the touch overlay; a pad is not a hardware mouse.
++    pub(super) fn touch_controls_hidden(&self) -> bool {
++        self.ios_pad_present || self.hardware_input_attached()
+     }
+ 
+     /// Whether a GUI owns touches: a screen, the title, a dialog, the sign
+@@ -31,7 +36,7 @@
+     /// The persistent on-screen keyboard button, in the frame's GUI pixels.
+     /// Its saved `keyboard` placement comes from the launcher's touch editor.
+     pub(crate) fn keyboard_button_rect(&self, width: f32, height: f32) -> Option<[f32; 4]> {
+-        if self.hardware_input_attached() {
++        if self.touch_controls_hidden() {
+             return None;
+         }
+         Some(self.touch.keyboard_rect(width, height))
+@@ -124,7 +129,7 @@
+             self.touch.ignore(touch.id as u64);
+             return;
+         }
+-        if self.hardware_input_attached() {
++        if self.touch_controls_hidden() {
+             return;
+         }
+         if touch.phase == winit::event::TouchPhase::Cancelled {
+--- a/crates/horizon-client/src/game/runtime/loading_screen.rs
++++ b/crates/horizon-client/src/game/runtime/loading_screen.rs
+@@ -516,7 +516,7 @@
+                     game.host.menu_escape_touch = None;
+                 }
+                 if touch.phase == winit::event::TouchPhase::Started
+-                    && !game.host.hardware_input_attached()
++                    && !game.host.touch_controls_hidden()
+                     && game.host.screen == Screen::Playing
+                     && game.host.title.is_none()
+                 {
+@@ -600,7 +600,7 @@
+                     _ => None,
+                 };
+                 if let Some(menu_screen) = menu_screen
+-                    && !game.host.hardware_input_attached()
++                    && !game.host.touch_controls_hidden()
+                 {
+                     game.host.touch.viewport(size[0].max(1), size[1].max(1));
+                     let point = [x / gui.width.max(1.0), y / gui.height.max(1.0)];
+@@ -641,7 +641,7 @@
+                         }
+                     }
+                 }
+-                if !game.host.hardware_input_attached() {
++                if !game.host.touch_controls_hidden() {
+                     if let Some([kx, ky, kw, kh]) =
+                         game.host.keyboard_button_rect(gui.width, gui.height)
+                     {

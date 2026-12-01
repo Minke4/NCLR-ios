@@ -189,7 +189,7 @@ void nclr_dualsense_rumble(float intensity, float seconds) {
 NSString *nclr_dualsense_status(void) {
     NSCAssert(NSThread.isMainThread, @"Query DualSense status on the main thread");
     if (!dsPad) return @"未检测到活动的 DualSense 手柄。";
-    return [NSString stringWithFormat:@"DualSense 已连接（手柄测试版 2）\n按键与摇杆：iOS 已识别；具体动作由游戏内绑定决定\n陀螺仪：%@\n手柄震动：%@",
+    return [NSString stringWithFormat:@"DualSense 已连接（手柄测试版 3 · 自动隐藏触屏按键）\n按键与摇杆：iOS 已识别；具体动作由游戏内绑定决定\n陀螺仪：%@\n手柄震动：%@",
         dsPad.motion.hasRotationRate ? (dsAim ? @"可用，瞄准已开启" : @"可用，瞄准已关闭") : @"系统未提供",
         dsPad.haptics ? @"系统已提供" : @"系统未提供"];
 }
