@@ -3299,6 +3299,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 }
 @end
 
+static void NCLRShowDownloadCenter(UIViewController *presenter);
 @interface NCLRHomeController : NCLRPageController
 @property (nonatomic, strong) UILabel *prepareStatusLabel;
 @property (nonatomic, strong) UIButton *launchButton;
@@ -3308,6 +3309,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 @end
 
 @implementation NCLRHomeController
+- (void)openDownloads { NCLRShowDownloadCenter(self); }
 - (void)loadStage:(NCLRPlayerStage *)stage appearance:(NSDictionary *)profile {
     NSDictionary *skin = NCLRActiveTexture(profile, @"skins");
     NSDictionary *cape = NCLRActiveTexture(profile, @"capes");
@@ -3426,6 +3428,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
         }
     }];
     [self.stack addArrangedSubview:hero];
+    [self.stack addArrangedSubview:[self button:@"在线下载中心 · 版本 / 模组 / 整合包 / 资源包" action:@selector(openDownloads) primary:NO]];
 
     UIStackView *stats = [[UIStackView alloc] init];
     stats.axis = UILayoutConstraintAxisHorizontal;
@@ -4061,6 +4064,10 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 
 #include "NCLRResourceInstaller.inc"
 #include "NCLRResourceBrowser.inc"
+#include "NCLRCatalogSave.inc"
+#include "NCLRArchiveBrowser.inc"
+#include "NCLRAllVersions.inc"
+#include "NCLRDownloadCenter.inc"
 
 @interface NCLRPackController : NCLRPageController <UIDocumentPickerDelegate>
 @property (nonatomic, copy) NSString *pageTitle;
