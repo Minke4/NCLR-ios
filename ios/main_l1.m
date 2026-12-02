@@ -3766,6 +3766,8 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 @end
 
 @interface NCLRVersionsController : NCLRPageController
+@property (nonatomic, strong) UIButton *repairButton;
+@property (nonatomic, strong) UILabel *repairNote;
 @property (nonatomic, strong) UIView *prepareCard;
 @property (nonatomic, strong) UIProgressView *prepareBar;
 @property (nonatomic, strong) UILabel *prepareLabel;
@@ -3853,13 +3855,40 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
         prepare.hidden = NCLRResourcePreparer.shared.cancelRequested;
     }
 
-    UILabel *note = [self label:@"版本配置会保存在本机。实际下载、校验和游戏启动由游戏端完成；启动器不绑定引擎生命周期。"
-                            size:10.0 weight:UIFontWeightRegular
-                           color:NCLRColor(0.50, 0.50, 0.50, 1.0)];
-    [self.stack addArrangedSubview:note];
+    self.repairButton = [self button:@"校验并修复 26.3 官方资源" action:@selector(confirmRepair) primary:NO];
+    self.repairButton.enabled = !NCLRResourcePreparer.shared.preparing;
+    [self.stack addArrangedSubview:self.repairButton];
+    self.repairNote = [self label:@"仅处理 26.3 原版资源，不会切换当前配置或启动游戏。"
+                                 size:12.0 weight:UIFontWeightRegular
+                                color:NCLRColor(0.67, 0.67, 0.67, 1.0)];
+    [self.stack addArrangedSubview:self.repairNote];
+}
+
+- (void)confirmRepair {
+    if (NCLRResourcePreparer.shared.preparing) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"校验并修复 26.3 官方资源？"
+        message:@"将联网读取 Mojang 清单，校验本机缓存，补下缺失或损坏的文件，再重新组装 26.3 资源。首次下载可能较大。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"开始校验" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        if (NCLRResourcePreparer.shared.preparing) return;
+        NCLRAuth *auth = NCLRAuth.shared;
+        if (!auth.token.length || NCLRTokenExpired(auth.token) || auth.offlineProfile ||
+            !auth.uuid.length || !NCLRAvatarURLForName(auth.name)) {
+            self.repairNote.text = @"请先在账号页登录 Microsoft 正版账号，再回来校验资源。";
+            return;
+        }
+        self.repairButton.enabled = NO;
+        self.repairNote.text = @"正在校验 26.3 官方资源…";
+        [[NCLRResourcePreparer shared] prepareWithProgress:nil completion:^(NSString *error) {
+            self.repairNote.text = error ?: @"26.3 官方资源已校验并重新组装。";
+        }];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)prepareProgress:(NSNotification *)note {
+    self.repairButton.enabled = NO;
     self.prepareCard.hidden = NO;
     self.prepareLabel.text = note.userInfo[@"line"] ?: @"准备游戏资源";
     self.prepareBar.progress = NCLRResourcePreparer.shared.progressValue;
@@ -3867,6 +3896,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 }
 
 - (void)prepareFinished:(NSNotification *)note {
+    self.repairButton.enabled = YES;
     self.prepareCard.hidden = YES;
     self.cancelPrepare.enabled = YES;
 }
@@ -3883,7 +3913,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 
 - (void)addVersion {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"添加版本"
-                                                                   message:@"创建本地配置。真实文件安装会由游戏端完成。"
+                                                                   message:@"仅创建本地配置，不会下载该版本或安装加载器。"
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.placeholder = @"名称，例如 Fabric 26.3";
@@ -4029,16 +4059,38 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 }
 @end
 
+#include "NCLRResourceInstaller.inc"
+#include "NCLRResourceBrowser.inc"
+
 @interface NCLRPackController : NCLRPageController <UIDocumentPickerDelegate>
 @property (nonatomic, copy) NSString *pageTitle;
 @property (nonatomic, copy) NSString *pageSubtitle;
 @property (nonatomic, copy) NSString *directoryName;
 @property (nonatomic, copy) NSString *emptyText;
 @property (nonatomic, copy) NSString *noteText;
+@property (nonatomic) BOOL resourceDirectoryChanged;
 @property (nonatomic, copy) NSArray<NSString *> *extensions;
 @end
 
 @implementation NCLRPackController
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (self.resourceDirectoryChanged && !self.presentedViewController) {
+        self.resourceDirectoryChanged = NO;
+        if (self.onDataChanged) self.onDataChanged();
+    }
+}
+- (void)closeResourceBrowser { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)openResourceDirectory {
+    NCLRResourceBrowser *browser = [[NCLRResourceBrowser alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    browser.installDirectory = self.directoryPath;
+    __weak typeof(self) weakSelf = self;
+    browser.installed = ^{ weakSelf.resourceDirectoryChanged = YES; };
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:browser];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    browser.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closeResourceBrowser)];
+    [self presentViewController:nav animated:YES completion:nil];
+}
 - (NSString *)directoryPath {
     NSString *path = [NCLRDocuments() stringByAppendingPathComponent:self.directoryName ?: @""];
     NCLRCreateDirectory(path);
@@ -4061,6 +4113,12 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     [self.stack addArrangedSubview:[self headerWithTitle:self.pageTitle ?: @"文件"
                                                 subtitle:self.pageSubtitle ?: @"导入本地文件"
                                              actionTitle:@"导入" action:@selector(importTapped)]];
+    if ([self.directoryName isEqualToString:@"resourcepacks"]) {
+        UIButton *online = [UIButton buttonWithType:UIButtonTypeSystem];
+        [online setTitle:@"在线获取 · Modrinth 资源包" forState:UIControlStateNormal];
+        [online addTarget:self action:@selector(openResourceDirectory) forControlEvents:UIControlEventTouchUpInside];
+        [self.stack addArrangedSubview:online];
+    }
     NSArray<NSString *> *files = [[NSFileManager defaultManager]
         contentsOfDirectoryAtPath:self.directoryPath error:nil];
     NSMutableArray<NSString *> *shown = [NSMutableArray array];
@@ -4117,6 +4175,28 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
             [detail.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12.0],
         ]];
         [self.stack addArrangedSubview:card];
+        if (!directory && [self.directoryName isEqualToString:@"resourcepacks"]) {
+            UIButton *remove = [UIButton buttonWithType:UIButtonTypeSystem];
+            [remove setTitle:@"移除此资源包" forState:UIControlStateNormal];
+            __weak typeof(self) owner = self;
+            [remove addAction:[UIAction actionWithHandler:^(__kindof UIAction *unused) {
+                UIAlertController *ask = [UIAlertController alertControllerWithTitle:@"移除资源包？" message:file preferredStyle:UIAlertControllerStyleAlert];
+                [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+                [ask addAction:[UIAlertAction actionWithTitle:@"移除" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *a) {
+                    NSError *error = nil;
+                    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:&error];
+                    if ([attrs[NSFileType] isEqual:NSFileTypeRegular] && [NSFileManager.defaultManager removeItemAtPath:path error:&error]) {
+                        if (owner.onDataChanged) owner.onDataChanged();
+                    } else {
+                        UIAlertController *fail = [UIAlertController alertControllerWithTitle:@"未移除资源包" message:error.localizedDescription ?: @"文件已变化，请刷新后再试。" preferredStyle:UIAlertControllerStyleAlert];
+                        [fail addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+                        [owner presentViewController:fail animated:YES completion:nil];
+                    }
+                }]];
+                [owner presentViewController:ask animated:YES completion:nil];
+            }] forControlEvents:UIControlEventTouchUpInside];
+            [self.stack addArrangedSubview:remove];
+        }
     }
     UILabel *note = [self label:(self.noteText ?: [NSString stringWithFormat:@"目录：Documents/%@", self.directoryName])
                             size:10.0 weight:UIFontWeightRegular
